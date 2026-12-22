@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\M3u8Rewriter;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use App\Models\Device;
 use App\Models\Provider;
@@ -116,9 +118,65 @@ class XtreamCodeController extends Controller
     public function redirectToExternal(Request $request, $category, $username, $password, $filename)
     {
         $provider = $request->get('provider');
-        $targetUrl = "{$provider->portal_url}/{$category}/{$provider->username}/{$provider->password}/{$filename}";
+        $portalUrl = rtrim($provider->portal_url, '/');
+        $targetUrl = "{$portalUrl}/{$category}/{$provider->username}/{$provider->password}/{$filename}";
+
+        if ($queryString = $request->getQueryString()) {
+            $targetUrl .= "?{$queryString}";
+        }
+
+        if ($this->shouldProxyM3u8($filename)) {
+            return $this->proxyM3u8($request, $targetUrl);
+        }
 
         return redirect()->away($targetUrl);
+    }
+
+    private function shouldProxyM3u8(string $filename): bool
+    {
+        return (bool) config('xtream.proxy_m3u8', false)
+            && str_ends_with(strtolower($filename), '.m3u8');
+    }
+
+    private function proxyM3u8(Request $request, string $targetUrl)
+    {
+        $http = Http::timeout(15);
+
+        if ($userAgent = $request->userAgent()) {
+            $http = $http->withUserAgent($userAgent);
+        }
+
+        try {
+            $response = $http->get($targetUrl);
+        } catch (ConnectionException $e) {
+            Log::warning('Failed to fetch upstream M3U8 playlist', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return response('Upstream M3U8 unavailable', 502);
+        }
+
+        if (! $response->successful()) {
+            Log::warning('Upstream M3U8 playlist returned non-success status', [
+                'status' => $response->status(),
+            ]);
+
+            return response($response->body(), $response->status());
+        }
+
+        $effectiveUri = (string) ($response->effectiveUri() ?? '');
+        $baseUrl = $effectiveUri !== '' ? $effectiveUri : $targetUrl;
+
+        $rewriter = app(M3u8Rewriter::class);
+        $rewrittenBody = $rewriter->rewrite($response->body(), $baseUrl);
+
+        $contentType = $response->header('Content-Type') ?: 'application/vnd.apple.mpegurl';
+
+        return response($rewrittenBody, $response->status())
+            ->header('Content-Type', $contentType)
+            ->header('Cache-Control', 'no-cache, no-store, must-revalidate')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', '0');
     }
 
     public function refreshCategories(Request $request)
