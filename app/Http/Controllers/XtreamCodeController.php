@@ -28,8 +28,8 @@ class XtreamCodeController extends Controller
         set_time_limit(60);
         ini_set('memory_limit', '512M');
 
-        $action = (string) $request->query('action', '');
-        $username = (string) $request->query('username', 'default');
+        $action = (string) $request->input('action', '');
+        $username = (string) $request->input('username', 'default');
 
         /** @var Provider $provider */
         $provider = $request->get('provider');
@@ -159,6 +159,37 @@ class XtreamCodeController extends Controller
         $portalUrl = rtrim($provider->portal_url, '/');
         $targetUrl = "{$portalUrl}/{$category}/{$provider->username}/{$provider->password}/{$filename}";
 
+        return $this->handleMediaRequest($request, $provider, $category, $username, $filename, $targetUrl);
+    }
+
+    public function redirectUnprefixedLive(Request $request, $username, $password, $filename)
+    {
+        /** @var Provider $provider */
+        $provider = $request->get('provider');
+        $portalUrl = rtrim($provider->portal_url, '/');
+        $targetUrl = "{$portalUrl}/{$provider->username}/{$provider->password}/{$filename}";
+
+        return $this->handleMediaRequest($request, $provider, 'live', $username, $filename, $targetUrl);
+    }
+
+    public function redirectTimeshift(Request $request, $username, $password, $duration, $start, $filename)
+    {
+        /** @var Provider $provider */
+        $provider = $request->get('provider');
+        $portalUrl = rtrim($provider->portal_url, '/');
+        $targetUrl = "{$portalUrl}/timeshift/{$provider->username}/{$provider->password}/{$duration}/{$start}/{$filename}";
+
+        return $this->handleMediaRequest($request, $provider, 'timeshift', $username, $filename, $targetUrl);
+    }
+
+    private function handleMediaRequest(
+        Request $request,
+        Provider $provider,
+        string $category,
+        string $username,
+        string $filename,
+        string $targetUrl
+    ) {
         if ($queryString = $request->getQueryString()) {
             $targetUrl .= "?{$queryString}";
         }
@@ -346,11 +377,11 @@ class XtreamCodeController extends Controller
 
         if (isset($decoded['user_info']) && is_array($decoded['user_info'])) {
             if ($request->filled('username')) {
-                $decoded['user_info']['username'] = (string) $request->query('username');
+                $decoded['user_info']['username'] = (string) $request->input('username');
                 $changed = true;
             }
             if ($request->has('password')) {
-                $decoded['user_info']['password'] = (string) $request->query('password', '');
+                $decoded['user_info']['password'] = (string) $request->input('password', '');
                 $changed = true;
             }
         }

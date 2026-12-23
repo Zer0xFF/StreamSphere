@@ -193,6 +193,32 @@ it('rewrites player_api user_info and server_info to this app and device credent
         ->assertJsonPath('server_info.server_protocol', 'http');
 });
 
+it('redirects movie, series, unprefixed live, and timeshift URLs and logs device username', function () {
+    createProviderWithDevice();
+    config(['xtream.proxy_m3u8' => true]);
+
+    Http::fake();
+
+    $this->get('/movie/device_user/any_pass/67890.mp4')
+        ->assertRedirect('http://portal.example.test:8080/movie/upstream_user/upstream_pass/67890.mp4');
+
+    $this->get('/series/device_user/any_pass/55555.mkv')
+        ->assertRedirect('http://portal.example.test:8080/series/upstream_user/upstream_pass/55555.mkv');
+
+    $this->get('/device_user/any_pass/12345.ts')
+        ->assertRedirect('http://portal.example.test:8080/upstream_user/upstream_pass/12345.ts');
+
+    $this->get('/timeshift/device_user/any_pass/60/2026-12-22:18-00/12345.ts')
+        ->assertRedirect('http://portal.example.test:8080/timeshift/upstream_user/upstream_pass/60/2026-12-22:18-00/12345.ts');
+
+    Http::assertNothingSent();
+
+    expect(XtreamLog::where('action_type', 'media_redirect')->where('device_username', 'device_user')->count())->toBe(4);
+    expect(XtreamLog::where('category', 'movie')->where('filename', '67890.mp4')->exists())->toBeTrue();
+    expect(XtreamLog::where('category', 'series')->where('filename', '55555.mkv')->exists())->toBeTrue();
+    expect(XtreamLog::where('category', 'timeshift')->where('filename', '12345.ts')->exists())->toBeTrue();
+});
+
 it('filters activity logs in the Livewire viewer', function () {
     [$provider] = createProviderWithDevice();
 

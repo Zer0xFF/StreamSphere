@@ -84,6 +84,7 @@
                 <option value="live">Live</option>
                 <option value="movie">Movie</option>
                 <option value="series">Series</option>
+                <option value="timeshift">Timeshift</option>
             </select>
         </div>
         <div>

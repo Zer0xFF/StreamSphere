@@ -33,7 +33,7 @@ class ProviderMiddleware
 
     public function handle(Request $request, Closure $next): Response
     {
-        $username = $request->query('username');
+        $username = $request->input('username');
         if (! $username) {
             $username = $request->route('username');
         }
