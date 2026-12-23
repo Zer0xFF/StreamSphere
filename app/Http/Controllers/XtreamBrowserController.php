@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Models\Provider;
+use App\Services\XtreamCacheService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Contracts\Cache\Repository as CacheRepository;
 
 class XtreamBrowserController extends Controller
 {
+    public function __construct(
+        private readonly XtreamCacheService $cacheService,
+    ) {
+    }
+
     public function index()
     {
         $providers = Provider::query()->orderBy('name')->get(['id', 'name', 'portal_url', 'username', 'password']);
@@ -48,8 +51,8 @@ class XtreamBrowserController extends Controller
         if ($query === '') {
             return response()->json(['data' => []]);
         }
-        $items = $this->buildSearchIndex($provider, $type);
 
+        $items = $this->buildSearchIndex($provider, $type);
         $normalizedQuery = mb_strtolower($query);
 
         $filtered = collect($items)
@@ -79,7 +82,6 @@ class XtreamBrowserController extends Controller
         return response()->json(['data' => $filtered]);
     }
 
-
     public function refreshCache(Request $request): JsonResponse
     {
         $this->increaseMemoryLimit();
@@ -94,10 +96,10 @@ class XtreamBrowserController extends Controller
         };
 
         foreach ($actions as $action) {
-            $this->cacheRepository()->forget($this->cacheKey($provider, $action, []));
+            $this->cacheService->forgetPlayerApi($provider, $action);
         }
 
-        $this->cacheRepository()->forget($this->searchIndexCacheKey($provider, $type));
+        $this->cacheService->store()->forget($this->searchIndexCacheKey($provider, $type));
 
         $this->requestPlayerApiCached($provider, $actions[0]);
         $this->buildSearchIndex($provider, $type);
@@ -112,84 +114,45 @@ class XtreamBrowserController extends Controller
 
     private function requestPlayerApiCached(Provider $provider, string $action, array $params = []): array
     {
-        $cacheKey = $this->cacheKey($provider, $action, $params);
-        $cache = $this->cacheRepository();
+        $result = $this->cacheService->fetchPlayerApi($provider, $action, $params);
 
-        $responseBody = $cache->get($cacheKey);
-
-        if (! is_string($responseBody)) {
-            $response = Http::get("{$provider->portal_url}/player_api.php", [
-                'username' => $provider->username,
-                'password' => $provider->password,
-                'action' => $action,
-                ...$params,
-            ]);
-
-            $responseBody = $response->body();
-
-            if ($this->shouldCachePayload($responseBody)) {
-                $cache->put($cacheKey, $responseBody, now()->addHour());
-            }
-        }
-
-        if (is_array($responseBody)) {
-            return $responseBody;
-        }
-
-        if (! is_string($responseBody)) {
+        if (! $result['ok'] || $result['body'] === '') {
             return [];
         }
 
-        $decoded = json_decode($responseBody, true);
+        $decoded = json_decode($result['body'], true);
 
         return is_array($decoded) ? $decoded : [];
     }
 
     private function buildSearchIndex(Provider $provider, string $type): array
     {
-        return $this->cacheRepository()->remember($this->searchIndexCacheKey($provider, $type), now()->addHour(), function () use ($provider, $type) {
-            $action = match ($type) {
-                'movie' => 'get_vod_streams',
-                'series' => 'get_series',
-                default => 'get_live_streams',
-            };
+        return $this->cacheService->store()->remember(
+            $this->searchIndexCacheKey($provider, $type),
+            now()->addSeconds((int) config('xtream.cache_ttl', 3600)),
+            function () use ($provider, $type) {
+                $action = match ($type) {
+                    'movie' => 'get_vod_streams',
+                    'series' => 'get_series',
+                    default => 'get_live_streams',
+                };
 
-            $items = $this->requestPlayerApiCached($provider, $action);
+                $items = $this->requestPlayerApiCached($provider, $action);
 
-            return collect($items)->map(fn (array $item) => [
-                'name' => (string) ($item['name'] ?? ''),
-                'name_normalized' => mb_strtolower((string) ($item['name'] ?? '')),
-                'category_id' => (string) ($item['category_id'] ?? ''),
-                'stream_id' => $item['stream_id'] ?? ($item['series_id'] ?? null),
-                'container_extension' => (string) ($item['container_extension'] ?? ''),
-            ])->all();
-        });
+                return collect($items)->map(fn (array $item) => [
+                    'name' => (string) ($item['name'] ?? ''),
+                    'name_normalized' => mb_strtolower((string) ($item['name'] ?? '')),
+                    'category_id' => (string) ($item['category_id'] ?? ''),
+                    'stream_id' => $item['stream_id'] ?? ($item['series_id'] ?? null),
+                    'container_extension' => (string) ($item['container_extension'] ?? ''),
+                ])->all();
+            }
+        );
     }
 
-    private function cacheKey(Provider $provider, string $action, array $params): string
-    {
-        ksort($params);
-
-        return sprintf('xtream_browser:%d:%s:%s', $provider->id, $action, md5(json_encode($params)));
-    }
-
-
-    private function cacheRepository(): CacheRepository
-    {
-        if (config('cache.default') === 'database') {
-            return Cache::store('file');
-        }
-
-        return Cache::store(config('cache.default'));
-    }
     private function searchIndexCacheKey(Provider $provider, string $type): string
     {
         return "xtream_browser:{$provider->id}:search_index:{$type}";
-    }
-
-    private function shouldCachePayload(string $payload): bool
-    {
-        return strlen($payload) <= (int) env('XTREAM_BROWSER_CACHE_MAX_BYTES', 4 * 1024 * 1024);
     }
 
     private function increaseMemoryLimit(): void

@@ -12,4 +12,33 @@ return [
     |
     */
     'proxy_m3u8' => filter_var(env('XTREAM_PROXY_M3U8', false), FILTER_VALIDATE_BOOLEAN),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Upstream HTTP Timeouts (seconds)
+    |--------------------------------------------------------------------------
+    */
+    'api_timeout' => (int) env('XTREAM_API_TIMEOUT', 30),
+    'epg_timeout' => (int) env('XTREAM_EPG_TIMEOUT', 60),
+    'm3u8_timeout' => (int) env('XTREAM_M3U8_TIMEOUT', 15),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Cache Settings
+    |--------------------------------------------------------------------------
+    */
+    'cache_ttl' => (int) env('XTREAM_CACHE_TTL', 3600),
+    'epg_cache_ttl' => (int) env('XTREAM_EPG_CACHE_TTL', 3600),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Activity Logging
+    |--------------------------------------------------------------------------
+    |
+    | log_mode: 'all' (log every attempt), 'failed' (failures only), or 'off'.
+    | log_retention_days: number of days to keep rows before pruning (0 = keep forever).
+    |
+    */
+    'log_mode' => env('XTREAM_LOG_MODE', 'all'),
+    'log_retention_days' => (int) env('XTREAM_LOG_RETENTION_DAYS', 7),
 ];

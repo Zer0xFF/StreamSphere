@@ -20,7 +20,10 @@
                 Success ({{ $successCount }})
             </button>
             <span class="ms-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {{ $proxyEnabled ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700' }}">
-                XTREAM_PROXY_M3U8={{ $proxyEnabled ? 'true' : 'false' }}
+                M3U8 Proxy: {{ $proxyEnabled ? 'ON' : 'OFF' }}
+            </span>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700">
+                Log Mode: {{ $logMode }}
             </span>
         </div>
 
@@ -39,7 +42,7 @@
             </button>
             <button
                 wire:click="clearLogs"
-                wire:confirm="Clear all M3U8 proxy logs?"
+                wire:confirm="Clear all activity logs?"
                 class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-sm"
             >
                 Clear logs
@@ -47,13 +50,22 @@
         </div>
     </div>
 
-    <div class="grid gap-4 md:grid-cols-4">
+    <div class="grid gap-4 md:grid-cols-5">
         <div>
             <label class="block text-xs font-medium text-gray-600 mb-1">Status</label>
             <select wire:model.live="status" class="w-full border-gray-300 rounded-lg text-sm">
                 <option value="all">All statuses</option>
                 <option value="failed">Failures only</option>
                 <option value="success">Success only</option>
+            </select>
+        </div>
+        <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Action</label>
+            <select wire:model.live="actionType" class="w-full border-gray-300 rounded-lg text-sm">
+                <option value="">All actions</option>
+                @foreach($actionLabels as $value => $label)
+                    <option value="{{ $value }}">{{ $label }}</option>
+                @endforeach
             </select>
         </div>
         <div>
@@ -79,7 +91,7 @@
             <input
                 wire:model.live.debounce.300ms="search"
                 type="text"
-                placeholder="Stream, device, host, error, IP"
+                placeholder="Username, stream, action, host, error, IP"
                 class="w-full border-gray-300 rounded-lg text-sm"
             />
         </div>
@@ -90,10 +102,10 @@
             <thead class="bg-gray-50">
                 <tr>
                     <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Time</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Status</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Provider / Stream</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Device / IP</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Effective Host</th>
+                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Action / Status</th>
+                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Provider / Target</th>
+                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Username / IP</th>
+                    <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Host / Info</th>
                     <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Latency</th>
                     <th class="px-4 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Error</th>
                 </tr>
@@ -105,29 +117,48 @@
                             <div>{{ $log->created_at?->diffForHumans() }}</div>
                             <div class="text-[11px] text-gray-400">{{ $log->created_at?->format('Y-m-d H:i:s') }}</div>
                         </td>
-                        <td class="px-4 py-2.5 whitespace-nowrap">
-                            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium {{ $log->status === 'failed' ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800' }}">
-                                {{ ucfirst($log->status) }}
-                                @if($log->http_status)
-                                    · {{ $log->http_status }}
-                                @endif
-                            </span>
-                            @if($log->status === 'success' && ! $log->rewritten)
-                                <div class="text-[11px] text-amber-700 mt-0.5">Not #EXTM3U</div>
-                            @endif
-                        </td>
-                        <td class="px-4 py-2.5">
-                            <div class="font-medium text-gray-900">{{ $log->filename }}</div>
-                            <div class="text-xs text-gray-500">
-                                {{ $log->provider?->name ?? 'Unknown provider' }} · {{ $log->category }}
+                        <td class="px-4 py-2.5 whitespace-nowrap space-y-1">
+                            <div>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-800">
+                                    {{ $actionLabels[$log->action_type] ?? $log->action_type }}
+                                </span>
+                            </div>
+                            <div>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium {{ $log->status === 'failed' ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800' }}">
+                                    {{ ucfirst($log->status) }}
+                                    @if($log->http_status)
+                                        · {{ $log->http_status }}
+                                    @endif
+                                </span>
                             </div>
                         </td>
-                        <td class="px-4 py-2.5 text-xs text-gray-600">
-                            <div>{{ $log->device_username ?? '—' }}</div>
+                        <td class="px-4 py-2.5">
+                            <div class="font-medium text-gray-900">
+                                {{ $log->filename ?? $log->action_detail ?? '—' }}
+                            </div>
+                            <div class="text-xs text-gray-500">
+                                {{ $log->provider?->name ?? '—' }}
+                                @if($log->category)
+                                    · {{ $log->category }}
+                                @endif
+                            </div>
+                        </td>
+                        <td class="px-4 py-2.5 text-xs text-gray-700">
+                            <div class="font-medium">{{ $log->device_username ?? '—' }}</div>
                             <div class="text-gray-400">{{ $log->client_ip ?? '—' }}</div>
                         </td>
-                        <td class="px-4 py-2.5 text-xs text-gray-700 font-mono">
-                            {{ $log->effective_host ?? '—' }}
+                        <td class="px-4 py-2.5 text-xs text-gray-700">
+                            <div class="font-mono">{{ $log->effective_host ?? '—' }}</div>
+                            <div class="flex flex-wrap gap-1 mt-0.5">
+                                @if($log->cache_hit)
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800">cache hit</span>
+                                @endif
+                                @if($log->action_type === 'm3u8_proxy' && $log->status === 'success')
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium {{ $log->rewritten ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
+                                        {{ $log->rewritten ? 'rewritten' : 'not #EXTM3U' }}
+                                    </span>
+                                @endif
+                            </div>
                         </td>
                         <td class="px-4 py-2.5 whitespace-nowrap text-xs text-gray-600">
                             {{ $log->duration_ms !== null ? $log->duration_ms . ' ms' : '—' }}
@@ -139,7 +170,7 @@
                 @empty
                     <tr>
                         <td colspan="7" class="px-4 py-8 text-center text-sm text-gray-500">
-                            No M3U8 proxy attempts match the current filters.
+                            No activity logs match the current filters.
                         </td>
                     </tr>
                 @endforelse

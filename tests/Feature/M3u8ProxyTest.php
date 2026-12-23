@@ -1,10 +1,10 @@
 <?php
 
-use App\Livewire\M3u8ProxyLogViewer;
+use App\Livewire\XtreamLogViewer;
 use App\Models\DeviceUser;
-use App\Models\M3u8ProxyLog;
 use App\Models\Provider;
 use App\Models\User;
+use App\Models\XtreamLog;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -26,14 +26,21 @@ function createProviderWithDevice(): array
     return [$provider, $device];
 }
 
-it('redirects m3u8 requests when XTREAM_PROXY_M3U8 is disabled', function () {
+it('redirects m3u8 requests and logs media_redirect with username when XTREAM_PROXY_M3U8 is disabled', function () {
     createProviderWithDevice();
     config(['xtream.proxy_m3u8' => false]);
 
     $response = $this->get('/live/device_user/any_pass/12345.m3u8');
 
     $response->assertRedirect('http://portal.example.test:8080/live/upstream_user/upstream_pass/12345.m3u8');
-    expect(M3u8ProxyLog::count())->toBe(0);
+
+    $log = XtreamLog::first();
+    expect($log)->not->toBeNull()
+        ->and($log->action_type)->toBe('media_redirect')
+        ->and($log->device_username)->toBe('device_user')
+        ->and($log->filename)->toBe('12345.m3u8')
+        ->and($log->status)->toBe('success')
+        ->and($log->http_status)->toBe(302);
 });
 
 it('proxies m3u8 requests, rewrites relative URLs, and logs success when enabled', function () {
@@ -57,8 +64,9 @@ it('proxies m3u8 requests, rewrites relative URLs, and logs success when enabled
         "#EXTM3U\n#EXTINF:6.0,\nhttp://portal.example.test:8080/hls/seg1.ts\n#EXTINF:6.0,\nhttp://portal.example.test:8080/live/upstream_user/upstream_pass/seg2.ts\n"
     );
 
-    $log = M3u8ProxyLog::first();
+    $log = XtreamLog::first();
     expect($log)->not->toBeNull()
+        ->and($log->action_type)->toBe('m3u8_proxy')
         ->and($log->provider_id)->toBe($provider->id)
         ->and($log->category)->toBe('live')
         ->and($log->device_username)->toBe('device_user')
@@ -81,8 +89,9 @@ it('logs upstream HTTP failures for m3u8 proxy attempts', function () {
 
     $response->assertStatus(403);
 
-    $log = M3u8ProxyLog::first();
+    $log = XtreamLog::first();
     expect($log)->not->toBeNull()
+        ->and($log->action_type)->toBe('m3u8_proxy')
         ->and($log->status)->toBe('failed')
         ->and($log->http_status)->toBe(403)
         ->and($log->error_message)->toBe('Upstream returned HTTP 403');
@@ -100,14 +109,15 @@ it('logs upstream connection failures for m3u8 proxy attempts', function () {
 
     $response->assertStatus(502);
 
-    $log = M3u8ProxyLog::first();
+    $log = XtreamLog::first();
     expect($log)->not->toBeNull()
+        ->and($log->action_type)->toBe('m3u8_proxy')
         ->and($log->status)->toBe('failed')
         ->and($log->http_status)->toBe(502)
         ->and($log->error_message)->toContain('Connection timed out');
 });
 
-it('still redirects non-m3u8 streams when XTREAM_PROXY_M3U8 is enabled', function () {
+it('still redirects non-m3u8 streams and logs username when XTREAM_PROXY_M3U8 is enabled', function () {
     createProviderWithDevice();
     config(['xtream.proxy_m3u8' => true]);
 
@@ -117,42 +127,76 @@ it('still redirects non-m3u8 streams when XTREAM_PROXY_M3U8 is enabled', functio
 
     $response->assertRedirect('http://portal.example.test:8080/live/upstream_user/upstream_pass/12345.ts');
     Http::assertNothingSent();
-    expect(M3u8ProxyLog::count())->toBe(0);
+
+    $log = XtreamLog::first();
+    expect($log)->not->toBeNull()
+        ->and($log->action_type)->toBe('media_redirect')
+        ->and($log->device_username)->toBe('device_user')
+        ->and($log->filename)->toBe('12345.ts');
 });
 
-it('filters m3u8 proxy logs in the Livewire viewer', function () {
-    [$provider] = createProviderWithDevice();
+it('logs auth_failed when device username is unknown', function () {
+    $this->get('/live/unknown_user/pass/12345.ts')->assertStatus(404);
 
-    M3u8ProxyLog::create([
-        'provider_id' => $provider->id,
-        'category' => 'live',
-        'device_username' => 'device_user',
-        'filename' => 'ok_stream.m3u8',
-        'status' => 'success',
-        'http_status' => 200,
-        'rewritten' => true,
+    $log = XtreamLog::first();
+    expect($log)->not->toBeNull()
+        ->and($log->action_type)->toBe('auth_failed')
+        ->and($log->status)->toBe('failed')
+        ->and($log->device_username)->toBe('unknown_user')
+        ->and($log->http_status)->toBe(404);
+});
+
+it('does not cache upstream player_api failures', function () {
+    createProviderWithDevice();
+
+    Http::fake([
+        'http://portal.example.test:8080/player_api.php*' => Http::sequence()
+            ->push('Server Error', 502)
+            ->push(json_encode([['category_id' => '1', 'category_name' => 'News']]), 200),
     ]);
 
-    M3u8ProxyLog::create([
+    $this->get('/player_api.php?username=device_user&password=x&action=get_live_categories')
+        ->assertStatus(502);
+
+    $this->get('/player_api.php?username=device_user&password=x&action=get_live_categories')
+        ->assertOk()
+        ->assertJson([['category_id' => '1', 'category_name' => 'News']]);
+});
+
+it('filters activity logs in the Livewire viewer', function () {
+    [$provider] = createProviderWithDevice();
+
+    XtreamLog::create([
+        'action_type' => 'media_redirect',
         'provider_id' => $provider->id,
         'category' => 'live',
-        'device_username' => 'device_user',
+        'device_username' => 'alice',
+        'filename' => 'ok_stream.ts',
+        'status' => 'success',
+        'http_status' => 302,
+    ]);
+
+    XtreamLog::create([
+        'action_type' => 'm3u8_proxy',
+        'provider_id' => $provider->id,
+        'category' => 'live',
+        'device_username' => 'bob',
         'filename' => 'broken_stream.m3u8',
         'status' => 'failed',
         'http_status' => 403,
-        'rewritten' => false,
         'error_message' => 'Upstream returned HTTP 403',
     ]);
 
     $user = User::factory()->create();
 
     $this->actingAs($user)
-        ->get('/m3u8-logs')
+        ->get('/activity-logs')
         ->assertOk();
 
     Livewire::actingAs($user)
-        ->test(M3u8ProxyLogViewer::class)
+        ->test(XtreamLogViewer::class)
         ->set('status', 'failed')
         ->assertSee('broken_stream.m3u8')
-        ->assertDontSee('ok_stream.m3u8');
+        ->assertSee('bob')
+        ->assertDontSee('ok_stream.ts');
 });
