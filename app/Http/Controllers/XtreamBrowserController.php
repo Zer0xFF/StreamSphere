@@ -16,7 +16,10 @@ class XtreamBrowserController extends Controller
 
     public function index()
     {
-        $providers = Provider::query()->orderBy('name')->get(['id', 'name', 'portal_url', 'username', 'password']);
+        $providers = Provider::query()
+            ->with(['deviceUsers' => fn ($query) => $query->orderBy('username')->select(['id', 'provider_id', 'username'])])
+            ->orderBy('name')
+            ->get(['id', 'name', 'portal_url', 'username', 'password']);
 
         return view('xtream-browser', compact('providers'));
     }

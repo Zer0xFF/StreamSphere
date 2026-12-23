@@ -144,7 +144,14 @@
                             </div>
                         </td>
                         <td class="px-4 py-2.5 text-xs text-gray-700">
-                            <div class="font-medium">{{ $log->device_username ?? '—' }}</div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-medium">{{ $log->device_username ?? '—' }}</span>
+                                @if($log->device_username && $log->provider && $log->device_username === $log->provider->username)
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-100 text-amber-800">provider</span>
+                                @elseif($log->device_username && $log->provider)
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-100 text-indigo-800">device</span>
+                                @endif
+                            </div>
                             <div class="text-gray-400">{{ $log->client_ip ?? '—' }}</div>
                         </td>
                         <td class="px-4 py-2.5 text-xs text-gray-700">

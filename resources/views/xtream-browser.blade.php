@@ -8,14 +8,25 @@
     <div class="py-8" x-data="xtreamBrowser()" x-init="init()">
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
             <div class="bg-white shadow sm:rounded-lg p-6 space-y-4">
-                <div class="grid gap-4 md:grid-cols-3">
+                <div class="grid gap-4 md:grid-cols-4">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Provider</label>
-                        <select x-model="providerId" @change="reloadCategories()" class="w-full border-gray-300 rounded-lg">
+                        <select x-model="providerId" @change="onProviderChange()" class="w-full border-gray-300 rounded-lg">
                             <option value="">Select provider</option>
                             @foreach($providers as $provider)
                                 <option value="{{ $provider->id }}">{{ $provider->name }}</option>
                             @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Proxy Device</label>
+                        <select x-model="selectedDeviceUsername" :disabled="!providerId || availableDevices().length === 0" class="w-full border-gray-300 rounded-lg disabled:bg-gray-100">
+                            <template x-if="availableDevices().length === 0">
+                                <option value="">Provider fallback (no devices)</option>
+                            </template>
+                            <template x-for="device in availableDevices()" :key="device">
+                                <option :value="device" x-text="device"></option>
+                            </template>
                         </select>
                     </div>
                     <div>
@@ -124,6 +135,7 @@
             'portal_url' => rtrim($provider->portal_url, '/'),
             'username' => $provider->username,
             'password' => $provider->password,
+            'devices' => $provider->deviceUsers->pluck('username')->values()->all(),
         ];
     });
 @endphp
@@ -133,6 +145,7 @@
         function xtreamBrowser() {
             return {
                 providerId: '',
+                selectedDeviceUsername: '',
                 activeTab: 'live',
                 categories: [],
                 selectedCategory: '',
@@ -193,14 +206,17 @@
                     const json = await res.json();
                     this.categories = json.data ?? [];
                 },
-                streamPath(item) {
-                    if (!this.providerId || !item?.stream_id) {
-                        return '';
-                    }
-
+                availableDevices() {
                     const config = this.providerConfigs[this.providerId];
-
-                    if (!config) {
+                    return config?.devices ?? [];
+                },
+                async onProviderChange() {
+                    const devices = this.availableDevices();
+                    this.selectedDeviceUsername = devices.length > 0 ? devices[0] : '';
+                    await this.reloadCategories();
+                },
+                streamSuffix(item) {
+                    if (!this.providerId || !item?.stream_id) {
                         return '';
                     }
 
@@ -208,28 +224,32 @@
 
                     if (this.activeTab === 'live') {
                         const liveExtension = extension !== '' ? extension : 'm3u8';
-                        return `/live/${config.username}/${config.password}/${item.stream_id}.${liveExtension}`;
+                        return { category: 'live', filename: `${item.stream_id}.${liveExtension}` };
                     }
 
                     if (this.activeTab === 'movie') {
                         const movieExtension = extension !== '' ? extension : 'mp4';
-                        return `/movie/${config.username}/${config.password}/${item.stream_id}.${movieExtension}`;
+                        return { category: 'movie', filename: `${item.stream_id}.${movieExtension}` };
                     }
 
-                    return '';
+                    return null;
                 },
                 originalStreamUrl(item) {
-                    const path = this.streamPath(item);
-                    if (!path) return '';
-
+                    const meta = this.streamSuffix(item);
                     const config = this.providerConfigs[this.providerId];
-                    return `${config.portal_url}${path}`;
+                    if (!meta || !config) return '';
+
+                    return `${config.portal_url}/${meta.category}/${config.username}/${config.password}/${meta.filename}`;
                 },
                 proxyStreamUrl(item) {
-                    const path = this.streamPath(item);
-                    if (!path) return '';
+                    const meta = this.streamSuffix(item);
+                    const config = this.providerConfigs[this.providerId];
+                    if (!meta || !config) return '';
 
-                    return `${window.location.origin}${path}`;
+                    const proxyUser = this.selectedDeviceUsername || config.username;
+                    const proxyPass = this.selectedDeviceUsername ? 'proxy' : config.password;
+
+                    return `${window.location.origin}/${meta.category}/${proxyUser}/${proxyPass}/${meta.filename}`;
                 },
                 async copyLink(url, key) {
                     if (!url) return;
