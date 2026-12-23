@@ -12,6 +12,7 @@ return [
     |
     */
     'proxy_m3u8' => filter_var(env('XTREAM_PROXY_M3U8', false), FILTER_VALIDATE_BOOLEAN),
+    'rewrite_player_api_info' => filter_var(env('XTREAM_REWRITE_PLAYER_API_INFO', true), FILTER_VALIDATE_BOOLEAN),
 
     /*
     |--------------------------------------------------------------------------

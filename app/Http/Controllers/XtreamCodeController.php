@@ -67,6 +67,10 @@ class XtreamCodeController extends Controller
         ], $request);
 
         if (! $shouldFilterCategories) {
+            if ($action === '') {
+                $responseBody = $this->rewritePlayerApiInfo($request, $responseBody);
+            }
+
             return response($responseBody, 200)->header('Content-Type', 'application/json');
         }
 
@@ -324,6 +328,59 @@ class XtreamCodeController extends Controller
         ], $request);
 
         return response()->json(['DONE' => '0']);
+    }
+
+    private function rewritePlayerApiInfo(Request $request, string $responseBody): string
+    {
+        if (! config('xtream.rewrite_player_api_info', true)) {
+            return $responseBody;
+        }
+
+        $decoded = json_decode($responseBody, true);
+
+        if (! is_array($decoded)) {
+            return $responseBody;
+        }
+
+        $changed = false;
+
+        if (isset($decoded['user_info']) && is_array($decoded['user_info'])) {
+            if ($request->filled('username')) {
+                $decoded['user_info']['username'] = (string) $request->query('username');
+                $changed = true;
+            }
+            if ($request->has('password')) {
+                $decoded['user_info']['password'] = (string) $request->query('password', '');
+                $changed = true;
+            }
+        }
+
+        if (isset($decoded['server_info']) && is_array($decoded['server_info'])) {
+            $scheme = $request->getScheme();
+            $host = $request->getHost();
+            $port = (string) $request->getPort();
+
+            $decoded['server_info']['url'] = $host;
+            $decoded['server_info']['server_protocol'] = $scheme;
+
+            if ($scheme === 'https') {
+                $decoded['server_info']['https_port'] = $port;
+                $decoded['server_info']['port'] = '80';
+            } else {
+                $decoded['server_info']['port'] = $port;
+                $decoded['server_info']['https_port'] = '443';
+            }
+
+            $changed = true;
+        }
+
+        if (! $changed) {
+            return $responseBody;
+        }
+
+        $encoded = json_encode($decoded);
+
+        return $encoded !== false ? $encoded : $responseBody;
     }
 
     private function elapsedMs(float $startedAt): int

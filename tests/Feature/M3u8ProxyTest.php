@@ -163,6 +163,36 @@ it('does not cache upstream player_api failures', function () {
         ->assertJson([['category_id' => '1', 'category_name' => 'News']]);
 });
 
+it('rewrites player_api user_info and server_info to this app and device credentials', function () {
+    createProviderWithDevice();
+
+    Http::fake([
+        'http://portal.example.test:8080/player_api.php*' => Http::response(json_encode([
+            'user_info' => [
+                'username' => 'upstream_user',
+                'password' => 'upstream_pass',
+                'status' => 'Active',
+            ],
+            'server_info' => [
+                'url' => 'portal.example.test',
+                'port' => '8080',
+                'https_port' => '443',
+                'server_protocol' => 'http',
+            ],
+        ]), 200),
+    ]);
+
+    $response = $this->get('http://my-proxy.local:8000/player_api.php?username=device_user&password=device_pass');
+
+    $response->assertOk()
+        ->assertJsonPath('user_info.username', 'device_user')
+        ->assertJsonPath('user_info.password', 'device_pass')
+        ->assertJsonPath('user_info.status', 'Active')
+        ->assertJsonPath('server_info.url', 'my-proxy.local')
+        ->assertJsonPath('server_info.port', '8000')
+        ->assertJsonPath('server_info.server_protocol', 'http');
+});
+
 it('filters activity logs in the Livewire viewer', function () {
     [$provider] = createProviderWithDevice();
 
