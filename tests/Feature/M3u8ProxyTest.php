@@ -46,6 +46,7 @@ it('proxies m3u8 requests and rewrites relative URLs when enabled', function () 
 
     $response->assertOk();
     $response->assertHeader('Content-Type', 'application/vnd.apple.mpegurl');
+    $response->assertHeader('Access-Control-Allow-Origin', '*');
     expect($response->getContent())->toBe(
         "#EXTM3U\n#EXTINF:6.0,\nhttp://portal.example.test:8080/hls/seg1.ts\n#EXTINF:6.0,\nhttp://portal.example.test:8080/live/upstream_user/upstream_pass/seg2.ts\n"
     );

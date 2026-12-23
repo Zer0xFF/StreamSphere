@@ -54,27 +54,62 @@
                     </template>
                     <template x-for="item in items" :key="`${item.stream_id}-${item.name}`">
                         <div class="border rounded-md p-3 text-sm text-gray-800 flex items-center justify-between gap-3">
-                            <div>
-                                <p class="font-medium" x-text="item.name"></p>
+                            <div class="min-w-0">
+                                <p class="font-medium truncate" x-text="item.name"></p>
                                 <p class="text-xs text-gray-500" x-text="item.category_name ?? 'Unknown category'"></p>
                             </div>
-                            <button @click="openLightbox(item)" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs">Start stream</button>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <template x-if="proxyStreamUrl(item)">
+                                    <button
+                                        @click="copyLink(proxyStreamUrl(item), `proxy-${item.stream_id}`)"
+                                        class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 text-xs"
+                                        x-text="copiedKey === `proxy-${item.stream_id}` ? 'Copied!' : 'Copy Proxy'"
+                                    ></button>
+                                </template>
+                                <template x-if="originalStreamUrl(item)">
+                                    <button
+                                        @click="copyLink(originalStreamUrl(item), `orig-${item.stream_id}`)"
+                                        class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 text-xs"
+                                        x-text="copiedKey === `orig-${item.stream_id}` ? 'Copied!' : 'Copy Original'"
+                                    ></button>
+                                </template>
+                                <button @click="openLightbox(item)" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs">Start stream</button>
+                            </div>
                         </div>
                     </template>
                 </div>
             </div>
         </div>
 
-        <div x-show="lightboxOpen" x-transition class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" @keydown.escape.window="closeLightbox()" style="display:none;">
+        <div x-show="lightboxOpen" x-transition class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" @keydown.escape.window="closeLightbox()" @click.self="closeLightbox()" style="display:none;">
             <div class="bg-white w-full max-w-4xl rounded-lg shadow-xl overflow-hidden">
-                <div class="flex items-center justify-between border-b px-4 py-3">
-                    <h3 class="font-semibold text-gray-900" x-text="currentItem?.name ?? 'Stream preview'"></h3>
-                    <button @click="closeLightbox()" class="text-gray-500 hover:text-gray-700">✕</button>
+                <div class="flex items-center justify-between border-b px-4 py-3 gap-3">
+                    <h3 class="font-semibold text-gray-900 truncate" x-text="currentItem?.name ?? 'Stream preview'"></h3>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <template x-if="currentProxyUrl">
+                            <button
+                                @click="copyLink(currentProxyUrl, 'lightbox-proxy')"
+                                class="px-2.5 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 text-xs"
+                                x-text="copiedKey === 'lightbox-proxy' ? 'Copied!' : 'Copy Proxy Link'"
+                            ></button>
+                        </template>
+                        <template x-if="currentOriginalUrl">
+                            <button
+                                @click="copyLink(currentOriginalUrl, 'lightbox-orig')"
+                                class="px-2.5 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 text-xs"
+                                x-text="copiedKey === 'lightbox-orig' ? 'Copied!' : 'Copy Original Link'"
+                            ></button>
+                        </template>
+                        <button @click="closeLightbox()" class="text-gray-500 hover:text-gray-700 pl-2">✕</button>
+                    </div>
                 </div>
-                <div class="p-4">
-                    <template x-if="currentStreamUrl">
-                        <video :src="currentStreamUrl" controls autoplay class="w-full rounded bg-black h-[60vh]"></video>
+                <div class="p-4 space-y-3">
+                    <template x-if="playerError">
+                        <div class="rounded-md bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700" x-text="playerError"></div>
                     </template>
+                    <div x-show="currentStreamUrl">
+                        <video x-ref="videoPlayer" controls autoplay playsinline class="w-full rounded bg-black h-[60vh]"></video>
+                    </div>
                     <template x-if="!currentStreamUrl">
                         <p class="text-sm text-gray-500">Streaming preview is only available for channels and movies.</p>
                     </template>
@@ -93,6 +128,7 @@
     });
 @endphp
 
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
     <script>
         function xtreamBrowser() {
             return {
@@ -107,6 +143,12 @@
                 lightboxOpen: false,
                 currentItem: null,
                 currentStreamUrl: '',
+                currentProxyUrl: '',
+                currentOriginalUrl: '',
+                playerError: '',
+                hlsInstance: null,
+                copiedKey: null,
+                copiedTimer: null,
                 providerConfigs: @json($providerConfigs),
 
                 init() {},
@@ -131,7 +173,7 @@
                         method: 'POST',
                         headers: {
                             'X-Requested-With': 'XMLHttpRequest',
-                            'X-CSRF-TOKEN': document.querySelector('meta[name=\"csrf-token\"]')?.getAttribute('content') ?? '',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '',
                         },
                     });
 
@@ -151,7 +193,7 @@
                     const json = await res.json();
                     this.categories = json.data ?? [];
                 },
-                streamUrl(item) {
+                streamPath(item) {
                     if (!this.providerId || !item?.stream_id) {
                         return '';
                     }
@@ -166,25 +208,137 @@
 
                     if (this.activeTab === 'live') {
                         const liveExtension = extension !== '' ? extension : 'm3u8';
-                        return `${config.portal_url}/live/${config.username}/${config.password}/${item.stream_id}.${liveExtension}`;
+                        return `/live/${config.username}/${config.password}/${item.stream_id}.${liveExtension}`;
                     }
 
                     if (this.activeTab === 'movie') {
                         const movieExtension = extension !== '' ? extension : 'mp4';
-                        return `${config.portal_url}/movie/${config.username}/${config.password}/${item.stream_id}.${movieExtension}`;
+                        return `/movie/${config.username}/${config.password}/${item.stream_id}.${movieExtension}`;
                     }
 
                     return '';
                 },
+                originalStreamUrl(item) {
+                    const path = this.streamPath(item);
+                    if (!path) return '';
+
+                    const config = this.providerConfigs[this.providerId];
+                    return `${config.portal_url}${path}`;
+                },
+                proxyStreamUrl(item) {
+                    const path = this.streamPath(item);
+                    if (!path) return '';
+
+                    return `${window.location.origin}${path}`;
+                },
+                async copyLink(url, key) {
+                    if (!url) return;
+
+                    try {
+                        if (navigator.clipboard && window.isSecureContext) {
+                            await navigator.clipboard.writeText(url);
+                        } else {
+                            const textarea = document.createElement('textarea');
+                            textarea.value = url;
+                            textarea.style.position = 'fixed';
+                            textarea.style.opacity = '0';
+                            document.body.appendChild(textarea);
+                            textarea.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(textarea);
+                        }
+
+                        this.copiedKey = key;
+                        clearTimeout(this.copiedTimer);
+                        this.copiedTimer = setTimeout(() => {
+                            if (this.copiedKey === key) {
+                                this.copiedKey = null;
+                            }
+                        }, 1500);
+                    } catch (err) {
+                        console.error('Failed to copy link', err);
+                    }
+                },
+                destroyPlayer() {
+                    if (this.hlsInstance) {
+                        this.hlsInstance.destroy();
+                        this.hlsInstance = null;
+                    }
+
+                    const video = this.$refs.videoPlayer;
+                    if (video) {
+                        video.pause();
+                        video.removeAttribute('src');
+                        video.load();
+                    }
+                },
+                attachPlayer(url) {
+                    this.destroyPlayer();
+                    this.playerError = '';
+
+                    const video = this.$refs.videoPlayer;
+                    if (!video || !url) return;
+
+                    const isHls = /\.m3u8(\?|$)/i.test(url);
+
+                    if (isHls) {
+                        if (window.Hls && window.Hls.isSupported()) {
+                            const hls = new window.Hls({
+                                enableWorker: true,
+                                lowLatencyMode: true,
+                            });
+                            this.hlsInstance = hls;
+
+                            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                                video.play().catch(() => {});
+                            });
+
+                            hls.on(window.Hls.Events.ERROR, (event, data) => {
+                                if (!data.fatal) return;
+
+                                if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                                    hls.recoverMediaError();
+                                    return;
+                                }
+
+                                this.playerError = `Playback error (${data.type}: ${data.details})`;
+                                hls.destroy();
+                                this.hlsInstance = null;
+                            });
+
+                            hls.loadSource(url);
+                            hls.attachMedia(video);
+                        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                            video.src = url;
+                            video.play().catch(() => {});
+                        } else {
+                            this.playerError = 'HLS playback is not supported in this browser.';
+                        }
+                    } else {
+                        video.src = url;
+                        video.play().catch(() => {});
+                    }
+                },
                 openLightbox(item) {
                     this.currentItem = item;
-                    this.currentStreamUrl = this.streamUrl(item);
+                    this.currentProxyUrl = this.proxyStreamUrl(item);
+                    this.currentOriginalUrl = this.originalStreamUrl(item);
+                    this.currentStreamUrl = this.currentProxyUrl;
+                    this.playerError = '';
                     this.lightboxOpen = true;
+
+                    this.$nextTick(() => {
+                        this.attachPlayer(this.currentStreamUrl);
+                    });
                 },
                 closeLightbox() {
+                    this.destroyPlayer();
                     this.lightboxOpen = false;
                     this.currentItem = null;
                     this.currentStreamUrl = '';
+                    this.currentProxyUrl = '';
+                    this.currentOriginalUrl = '';
+                    this.playerError = '';
                 },
                 async search() {
                     if (!this.providerId || this.searchQuery.trim() === '') {
