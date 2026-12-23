@@ -17,6 +17,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/xtream-browser/categories', [XtreamBrowserController::class, 'categories'])->name('xtream-browser.categories');
     Route::get('/xtream-browser/search', [XtreamBrowserController::class, 'search'])->name('xtream-browser.search');
     Route::post('/xtream-browser/refresh-cache', [XtreamBrowserController::class, 'refreshCache'])->name('xtream-browser.refresh-cache');
+    Route::view('/m3u8-logs', 'm3u8-logs')->name('m3u8-logs');
 });
 
 use App\Http\Controllers\StringTestController;

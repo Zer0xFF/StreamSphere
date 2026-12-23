@@ -48,6 +48,9 @@ new class extends Component
                     <x-nav-link :href="route('xtream-browser')" :active="request()->routeIs('xtream-browser*')">
                         {{ __('Xtream Browser') }}
                     </x-nav-link>
+                    <x-nav-link :href="route('m3u8-logs')" :active="request()->routeIs('m3u8-logs')">
+                        {{ __('M3U8 Logs') }}
+                    </x-nav-link>
                 </div>
             </div>
 
@@ -101,6 +104,9 @@ new class extends Component
             </x-responsive-nav-link>
             <x-responsive-nav-link :href="route('xtream-browser')" :active="request()->routeIs('xtream-browser*')">
                 {{ __('Xtream Browser') }}
+            </x-responsive-nav-link>
+            <x-responsive-nav-link :href="route('m3u8-logs')" :active="request()->routeIs('m3u8-logs')">
+                {{ __('M3U8 Logs') }}
             </x-responsive-nav-link>
         </div>
 
