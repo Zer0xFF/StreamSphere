@@ -158,6 +158,9 @@
                         <td class="px-4 py-2.5 text-xs text-gray-700">
                             <div class="font-mono">{{ $log->effective_host ?? '—' }}</div>
                             <div class="flex flex-wrap gap-1 mt-0.5">
+                                @if($log->action_detail === 'fallback_redirect')
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-100 text-purple-800">fell back to redirect</span>
+                                @endif
                                 @if($log->cache_hit)
                                     <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800">cache hit</span>
                                 @endif

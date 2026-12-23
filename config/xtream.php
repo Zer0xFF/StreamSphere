@@ -12,6 +12,8 @@ return [
     |
     */
     'proxy_m3u8' => filter_var(env('XTREAM_PROXY_M3U8', false), FILTER_VALIDATE_BOOLEAN),
+    // On upstream failure (timeout, 4xx/5xx, e.g. 456 IP block), redirect the player directly to the provider.
+    'proxy_m3u8_fallback_redirect' => filter_var(env('XTREAM_PROXY_M3U8_FALLBACK_REDIRECT', true), FILTER_VALIDATE_BOOLEAN),
     'rewrite_player_api_info' => filter_var(env('XTREAM_REWRITE_PLAYER_API_INFO', true), FILTER_VALIDATE_BOOLEAN),
 
     /*

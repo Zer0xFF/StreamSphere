@@ -79,7 +79,7 @@ it('proxies m3u8 requests, rewrites relative URLs, and logs success when enabled
 
 it('logs upstream HTTP failures for m3u8 proxy attempts', function () {
     createProviderWithDevice();
-    config(['xtream.proxy_m3u8' => true]);
+    config(['xtream.proxy_m3u8' => true, 'xtream.proxy_m3u8_fallback_redirect' => false]);
 
     Http::fake([
         'http://portal.example.test:8080/live/upstream_user/upstream_pass/99999.m3u8' => Http::response('Forbidden', 403),
@@ -99,7 +99,7 @@ it('logs upstream HTTP failures for m3u8 proxy attempts', function () {
 
 it('logs upstream connection failures for m3u8 proxy attempts', function () {
     createProviderWithDevice();
-    config(['xtream.proxy_m3u8' => true]);
+    config(['xtream.proxy_m3u8' => true, 'xtream.proxy_m3u8_fallback_redirect' => false]);
 
     Http::fake(function () {
         throw new ConnectionException('Connection timed out');
@@ -115,6 +115,38 @@ it('logs upstream connection failures for m3u8 proxy attempts', function () {
         ->and($log->status)->toBe('failed')
         ->and($log->http_status)->toBe(502)
         ->and($log->error_message)->toContain('Connection timed out');
+});
+
+it('falls back to redirect when m3u8 proxy fails and fallback is enabled', function () {
+    createProviderWithDevice();
+    config(['xtream.proxy_m3u8' => true, 'xtream.proxy_m3u8_fallback_redirect' => true]);
+
+    Http::fake([
+        'http://portal.example.test:8080/live/upstream_user/upstream_pass/12345.m3u8' => Http::response('', 456),
+    ]);
+
+    $this->get('/live/device_user/any_pass/12345.m3u8')
+        ->assertRedirect('http://portal.example.test:8080/live/upstream_user/upstream_pass/12345.m3u8');
+
+    $log = XtreamLog::first();
+    expect($log->action_type)->toBe('m3u8_proxy')
+        ->and($log->status)->toBe('failed')
+        ->and($log->http_status)->toBe(456)
+        ->and($log->action_detail)->toBe('fallback_redirect');
+});
+
+it('falls back to redirect when m3u8 proxy connection fails and fallback is enabled', function () {
+    createProviderWithDevice();
+    config(['xtream.proxy_m3u8' => true, 'xtream.proxy_m3u8_fallback_redirect' => true]);
+
+    Http::fake(function () {
+        throw new ConnectionException('Connection timed out');
+    });
+
+    $this->get('/live/device_user/any_pass/12345.m3u8')
+        ->assertRedirect('http://portal.example.test:8080/live/upstream_user/upstream_pass/12345.m3u8');
+
+    expect(XtreamLog::first()->action_detail)->toBe('fallback_redirect');
 });
 
 it('still redirects non-m3u8 streams and logs username when XTREAM_PROXY_M3U8 is enabled', function () {

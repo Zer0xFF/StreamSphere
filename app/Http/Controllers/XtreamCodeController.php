@@ -210,6 +210,11 @@ class XtreamCodeController extends Controller
         return redirect()->away($targetUrl);
     }
 
+    private function shouldFallbackToRedirect(): bool
+    {
+        return (bool) config('xtream.proxy_m3u8_fallback_redirect', true);
+    }
+
     private function shouldProxyM3u8(string $filename): bool
     {
         return (bool) config('xtream.proxy_m3u8', false)
@@ -247,8 +252,13 @@ class XtreamCodeController extends Controller
                 'duration_ms' => $this->elapsedMs($startedAt),
                 'effective_host' => $this->activityLogger->extractHost($targetUrl),
                 'rewritten' => false,
+                'action_detail' => $this->shouldFallbackToRedirect() ? 'fallback_redirect' : null,
                 'error_message' => $e->getMessage(),
             ], $request);
+
+            if ($this->shouldFallbackToRedirect()) {
+                return redirect()->away($targetUrl);
+            }
 
             return response('Upstream M3U8 unavailable', 502);
         }
@@ -271,8 +281,13 @@ class XtreamCodeController extends Controller
                 'duration_ms' => $this->elapsedMs($startedAt),
                 'effective_host' => $effectiveHost,
                 'rewritten' => false,
+                'action_detail' => $this->shouldFallbackToRedirect() ? 'fallback_redirect' : null,
                 'error_message' => "Upstream returned HTTP {$response->status()}",
             ], $request);
+
+            if ($this->shouldFallbackToRedirect()) {
+                return redirect()->away($targetUrl);
+            }
 
             return response($response->body(), $response->status());
         }
